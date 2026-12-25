@@ -64,6 +64,22 @@
   #prompt.long { font-size: 18px; } #prompt.longer { font-size: 16px; }
   html:lang(zh) body { font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "WenQuanYi Zen Hei", sans-serif; }
   html:lang(zh) h1 { letter-spacing: .12em; }
+  body { touch-action: manipulation; }
+  #answer.locked { opacity: .7; }
+  #answer::placeholder { color: #5a648f; opacity: 1; }
+  #answer:focus::placeholder { color: transparent; }
+  /* phones, while a question is up: the game is pinned to the part of the screen the keyboard leaves free (see fit()) */
+  html.fit, html.fit body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  html.fit #app { position: fixed; top: 0; left: 0; right: 0; margin: 0 auto; display: flex; flex-direction: column; touch-action: none; }
+  html.fit #scene { flex: none; overflow: hidden; }
+  html.fit #cv { height: 100%; aspect-ratio: auto; object-fit: cover; }
+  html.fit #panel { flex: none; min-height: 0; padding: 10px 14px 12px; }
+  html.fit #prompt { margin: 2px 0 8px; min-height: 0; }
+  html.fit #timer { margin-top: 8px; }
+  html.fit #chip { margin-top: 8px; min-height: 28px; padding: 5px 10px; }
+  html.tight #pop { top: 58px; min-width: 0; padding: 6px 12px; display: flex; gap: 10px; align-items: baseline; white-space: nowrap; }
+  html.tight #popTier { font-size: 18px; letter-spacing: 1px; }
+  html.tight #popFloors { font-size: 14px; margin-top: 0; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -1745,12 +1761,14 @@ const KC = (() => {
     SS = n; cv.width = W * SS; cv.height = HV * SS; c.setTransform(SS, 0, 0, SS, 0, 0); c.imageSmoothingEnabled = false;
     for (const k in stamps) delete stamps[k];
   }
-  try { if (matchMedia('(pointer: coarse)').matches) quality = 1; } catch (e) { /* no matchMedia: keep full quality */ }   // phones start one step down
+  let TOUCH = false; try { TOUCH = matchMedia('(pointer: coarse)').matches; } catch (e) { /* no matchMedia: treat it as a computer */ }
+  if (TOUCH) { quality = 1; document.documentElement.classList.add('touch'); }   // phones start one step down
   try { const q = sessionStorage.getItem('kc-quality'); if (q !== null) quality = clampQ(+q); } catch (e) { /* storage is off: keep the starting value */ }
   function clampQ(q) { return q === 0 || q === 1 ? q : 2; }
   setScale(quality === 2 ? 6 : 3);
   const snap = v => Math.round(v * SS) / SS;
   const BASE = 150;                 // screen row of the ground when the camera is at the bottom
+  const view = { top: 0, rows: HV };   // the rows of the picture on show: all of them, except on a phone with its keyboard up (see fit())
   const H_PLAY = 3000;              // tower height in pixels during play (stretched picture)
   const PX_PER_FLOOR = 4, H_TRUE = KC.TOWER * PX_PER_FLOOR;   // true scale, used in the ending
   const TX = 42, TW = 56;           // tower wall position and width
@@ -2474,7 +2492,7 @@ const KC = (() => {
     c.globalAlpha = 1;
 
     // side tower: the whole climb at a glance
-    const mx = 139, mTop = 30, mBot = 150, my = mBot - clamp(G.mini, 0, 1) * (mBot - mTop);
+    const mx = 139, mTop = view.top + 30, mBot = Math.max(mTop + 14, Math.min(150, view.top + view.rows - 5)), my = mBot - clamp(G.mini, 0, 1) * (mBot - mTop);
     c.globalAlpha = 0.55; px(mx - 2, mTop - 9, 9, mBot - mTop + 11, '#080a1e'); c.globalAlpha = 1;
     px(mx, mTop, 5, mBot - mTop, '#8b93a7'); px(mx, mTop, 1, mBot - mTop, '#aab1c4');
     for (let y = mTop + 5; y < mBot; y += 6) px(mx, y, 5, 1, '#666d80');
@@ -2494,7 +2512,7 @@ const KC = (() => {
   // ---------- every word the game shows, in both languages ----------
   const TEXT = {
     en: { html: 'en', title: 'KNIGHT CLIMB', sub: 'Answer each question. Rarer answers climb higher.', start: 'START CLIMB', restart: 'RESTART',
-      count: (n, of) => 'QUESTION ' + n + ' OF ' + of, answer: 'Your answer', notOnList: 'Not on the list', timesUp: "Time's up", timesUpBig: "TIME'S UP",
+      count: (n, of) => 'QUESTION ' + n + ' OF ' + of, answer: 'Your answer', tap: 'Tap here to type', notOnList: 'Not on the list', timesUp: "Time's up", timesUpBig: "TIME'S UP",
       tiers: { common: 'COMMON', uncommon: 'UNCOMMON', rare: 'RARE', epic: 'EPIC', legendary: 'LEGENDARY' },
       plus: n => '+' + n + ' FLOORS', floor: n => 'FLOOR ' + n, best: n => 'BEST ' + n,
       intro1: 'A PRINCESS WAITS AT THE TOP...', intro2: '"IS ANYBODY DOWN THERE?"', skip: '(tap to skip)',
@@ -2503,7 +2521,7 @@ const KC = (() => {
       missed: (a, p) => 'Best answer you missed: "' + a + '" (Legendary) for "' + p + '"',
       again: 'PLAY AGAIN', copy: 'COPY RESULT', copied: 'Copied!', selectCopy: 'Select the text above and copy it.', other: '中文' },
     zh: { html: 'zh-CN', title: '骑士攀塔', sub: '回答每一道题，答案越冷门，爬得越高。', start: '开始攀登', restart: '重来',
-      count: (n, of) => '第 ' + n + ' 题 / 共 ' + of + ' 题', answer: '你的答案', notOnList: '不在榜上，换一个试试', timesUp: '时间到', timesUpBig: '时间到！',
+      count: (n, of) => '第 ' + n + ' 题 / 共 ' + of + ' 题', answer: '你的答案', tap: '点这里输入', notOnList: '不在榜上，换一个试试', timesUp: '时间到', timesUpBig: '时间到！',
       tiers: { common: '普通', uncommon: '少见', rare: '稀有', epic: '史诗', legendary: '传说' },
       plus: n => '+' + n + ' 层', floor: n => '第 ' + n + ' 层', best: n => '最高 ' + n,
       intro1: '塔顶有一位公主在等待……', intro2: '“下面有人吗？”', skip: '（点击跳过）',
@@ -2520,16 +2538,63 @@ const KC = (() => {
     if (keep) store.set('kc-lang', lang);
     document.documentElement.lang = T.html; document.title = lang === 'zh' ? '骑士攀塔 Knight Climb' : 'Knight Climb';
     $('tTitle').textContent = T.title; $('tSub').textContent = T.sub; $('btnStart').textContent = T.start; $('btnRestart').textContent = T.restart;
-    $('btnAgain').textContent = T.again; $('btnCopy').textContent = T.copy; $('btnLang').textContent = T.other; $('answer').setAttribute('aria-label', T.answer);
+    $('btnAgain').textContent = T.again; $('btnCopy').textContent = T.copy; $('btnLang').textContent = T.other; $('answer').setAttribute('aria-label', T.answer); $('answer').placeholder = TOUCH ? T.tap : '';
     for (const b of $('langRow').children) b.setAttribute('aria-pressed', String(b.dataset.lang === lang));
     $('langRow').hidden = $('btnLang').hidden = !BANKS.zh.length;
     $('hudFloor').textContent = T.floor(setFloor.v || 0); $('hudBest').textContent = T.best(G.best || 0); $('copyMsg').textContent = '';
     if (G.state === 'results') showResults();
   }
 
+  // ---------- phones: the keyboard ----------
+  // A phone's keyboard covers the lower half of the screen, and the browser slides the page up to keep the answer box in
+  // sight, which pushes the tower off the top. So while a question is up, the game is pinned to the part of the screen that
+  // stays visible: the picture is cut down to a band around the knight (same pixel size) and the question sits right under it.
+  const vv = window.visualViewport, PHONE = TOUCH && !!vv;
+  let openH = 0, share = 0.55, guess = null, fitW = 0;   // screen height with the keyboard away; the part of it left with the keyboard up; a height assumed while the keyboard slides
+  const kbUp = () => PHONE && openH > 0 && vv.height < openH * 0.8;
+  function fit() {
+    const root = document.documentElement, app = $('app'), scene = $('scene'), on = PHONE && !$('vPlay').hidden;
+    if (!on) {
+      if (root.classList.contains('fit')) { root.classList.remove('fit', 'tight'); app.style.top = app.style.height = app.style.width = scene.style.height = cv.style.objectPosition = ''; scrollTo(0, 0); }
+      view.top = 0; view.rows = HV; guess = null; fitW = 0; return;
+    }
+    const real = vv.height;
+    if (Math.abs(vv.width - fitW) > 1) {                                           // just pinned, or the phone was turned round: measure afresh
+      fitW = vv.width; openH = 0; guess = null;
+      app.style.width = ''; app.style.width = app.getBoundingClientRect().width + 'px';   // the game keeps its width (and so its pixel size) whatever the keyboard does to the window
+    }
+    root.classList.add('fit');
+    if (real >= openH * 0.8) openH = real; else share = clamp(real / openH, 0.3, 0.8);
+    if (guess && (Math.abs(real - guess.from) > 40 || (guess.until && Date.now() > guess.until))) guess = null;   // the keyboard has shown up in the measurements
+    const h = guess ? guess.h : real, unit = app.clientWidth / W;
+    app.style.top = vv.offsetTop + 'px'; app.style.height = h + 'px';
+    const sh = Math.round(clamp(h - $('panel').offsetHeight, 60, unit * HV)), rows = Math.min(HV, sh / unit);
+    scene.style.height = sh + 'px';
+    view.rows = rows; band(true);
+    root.classList.toggle('tight', rows < 120);
+  }
+  // which rows are on show when the picture is cut down: the knight stays near the bottom of the band, so what is coming is
+  // in sight above him. Worked out from where he rests on the screen (the ground at first, higher once the camera follows).
+  function band(force) {
+    const rest = BASE - (G.knightWy - clamp(G.knightWy - 40, 0, G.H - 95));
+    const top = view.rows < HV ? snap(clamp(rest + Math.max(8, view.rows * 0.16) - view.rows, 0, HV - view.rows)) : 0;
+    if (!force && top === view.top) return;
+    view.top = top; cv.style.objectPosition = '50% ' + (view.rows < HV ? (top / (HV - view.rows) * 100).toFixed(3) : 0) + '%';
+  }
+  // the keyboard is on its way in or out: lay the screen out for where it will be, so nothing jumps when it gets there
+  function expectKeyboard(up) {
+    if (!PHONE || $('vPlay').hidden || !openH || vv.width > 600) return;
+    if (up && !kbUp()) guess = { h: Math.round(openH * share), from: vv.height, until: 0 };     // holds until the keyboard is measured or the box loses the focus (some browsers never report it)
+    else if (!up && kbUp()) { guess = { h: openH, from: vv.height, until: Date.now() + 1200 }; setTimeout(fit, 1250); }
+    else if (!up) guess = null;
+    fit();
+  }
+
   // ---------- screens ----------
   const VIEWS = ['vTitle', 'vPlay', 'vEnd', 'vResults'];
-  const show = view => { VIEWS.forEach(v => { $(v).hidden = v !== view; }); $('app').classList.toggle('compact', view === 'vResults'); };
+  const show = name => { VIEWS.forEach(v => { $(v).hidden = v !== name; }); $('app').classList.toggle('compact', name === 'vResults');
+    if (name !== 'vPlay') $('answer').blur();          // puts a phone's keyboard away
+    fit(); };
   const setFloor = n => { const v = Math.round(n); if (v !== setFloor.v) { setFloor.v = v; $('hudFloor').textContent = T.floor(v); } };
   const setEnd = text => { $('endLine').textContent = text; };
   // the pop-up window that announces each answer's rarity and floors
@@ -2557,7 +2622,7 @@ const KC = (() => {
     Object.assign(G, { round: dealt.round, results: [], answers: [], qi: 0, H: H_PLAY,
                        stops: [], knightWy: 0, cam: 0, follow: true, mini: 0, fade: 0, ledge: 0, rescue: 0, climbing: false });
     setFloor(0); $('copyBox').hidden = true; $('copyMsg').textContent = '';
-    if (!startRound.seen) { startRound.seen = true; intro(); } else { G.outside = makeOutside(); G.sky = makeSky(); show('vPlay'); ask(); }   // replays get a new set of things on and around the tower
+    if (!startRound.seen) { startRound.seen = true; intro(); } else { G.outside = makeOutside(); G.sky = makeSky(); show('vPlay'); ask(true); }   // replays get a new set of things on and around the tower
   }
 
   // opening shot: sweep up the whole tower to the princess, then back down. Click or press a key to skip.
@@ -2569,15 +2634,21 @@ const KC = (() => {
       wait(1500, () => { setEnd(T.skip); tween(3000, k => { G.cam = top * (1 - easeIO(k)); }, endIntro); });
     });
   }
-  function endIntro() { anims.length = 0; G.cam = 0; G.follow = true; show('vPlay'); ask(); }
-  const skipIntro = () => { if (G.state === 'intro' && performance.now() - G.introAt > 700) endIntro(); };   // ignore the tap that started it
-  addEventListener('pointerdown', skipIntro); addEventListener('keydown', skipIntro);
+  function endIntro(tapped) { anims.length = 0; G.cam = 0; G.follow = true; show('vPlay'); ask(tapped === true); }
+  const skipIntro = e => {
+    if (G.state !== 'intro' || performance.now() - G.introAt <= 700) return;                  // ignore the tap that started it
+    if (e.type === 'touchend' && e.cancelable) e.preventDefault();      // or the browser's follow-up click would take the focus off the answer box
+    endIntro(true);
+  };
+  addEventListener('click', skipIntro); addEventListener('touchend', skipIntro, { passive: false }); addEventListener('keydown', skipIntro);
 
-  function ask() {
+  function ask(tapped) {
     $('count').textContent = T.count(G.qi + 1, KC.ROUND);
     const text = G.round[G.qi].prompt, wide = /[\u3400-\u9fff]/.test(text) ? 2 : 1, el = $('prompt');   // long questions are set a little smaller
     el.textContent = text; el.className = text.length * wide > 52 ? 'longer' : text.length * wide > 34 ? 'long' : '';
-    const input = $('answer'); input.value = ''; input.disabled = false; input.focus();
+    const input = $('answer'); input.value = ''; input.classList.remove('locked');
+    if (!TOUCH || tapped) input.focus();     // a phone opens its keyboard only on a tap; after that the box keeps it for the whole round
+    fit();                                   // the question may take one line or two
     setChip('', '');
     G.deadline = performance.now() + KC.SECONDS * 1000;
     G.state = 'question';
@@ -2588,9 +2659,10 @@ const KC = (() => {
     const input = $('answer'), typed = input.value, m = KC.match(typed, G.round[G.qi]);
     if (!m && !timedOut) {
       if (KC.key(typed)) { setChip(T.notOnList, ''); input.value = ''; }
-      input.focus(); return;
+      if (!TOUCH) input.focus();
+      return;
     }
-    G.state = 'climb'; input.disabled = true;
+    G.state = 'climb'; input.classList.add('locked');      // not disabled: that would close a phone's keyboard after every answer
     const h0 = KC.height(G.results), f0 = KC.total(G.results);
     G.results.push(m ? m.tier : null); G.answers.push(m ? m.answer : null);
     const h1 = KC.height(G.results), f1 = KC.total(G.results);
@@ -2694,6 +2766,7 @@ const KC = (() => {
     { const kv = dt ? Math.abs(G.knightWy - (frame.kw === undefined ? G.knightWy : frame.kw)) / dt : 0; frame.kw = G.knightWy;
       if (G.climbing) G.kph = (G.kph || 0) + clamp(kv / 18, 1.1, 3.6) * dt; }       // hand-over-hand rate follows climbing speed, but stays readable
     G.vel = dt ? (G.cam - (frame.cam === undefined ? G.cam : frame.cam)) / dt : 0; frame.cam = G.cam; G.dt = dt;
+    if (view.rows < HV) band();
     draw(now);
     if (G.shakeUntil > now) { const a = G.shakeAmp * (G.shakeUntil - now) / G.shakeMs; cv.style.transform = 'translate(' + ((Math.random() * 2 - 1) * a).toFixed(1) + 'px,' + ((Math.random() * 2 - 1) * a).toFixed(1) + 'px)'; }
     else if (cv.style.transform) cv.style.transform = '';
@@ -2709,6 +2782,21 @@ const KC = (() => {
   $('btnCopy').addEventListener('click', copyResult);
   // Enter sends the answer, but not while an input method (Chinese pinyin, for one) is still composing: there Enter only picks the letters
   $('answer').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(false); } });
+  $('answer').addEventListener('beforeinput', e => { if (G.state !== 'question' && e.cancelable) e.preventDefault(); });   // nothing can be typed while the knight climbs
+  $('answer').addEventListener('focus', () => expectKeyboard(true));
+  $('answer').addEventListener('blur', () => expectKeyboard(false));
+  if (PHONE) {
+    vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); addEventListener('resize', fit); addEventListener('orientationchange', fit);
+    // a tap beside the answer box must not close the keyboard or drag the page about; if the keyboard is away, the tap brings it back
+    const box = $('answer'), beside = e => !$('vPlay').hidden && !(e.target.closest && e.target.closest('button, input'));
+    $('app').addEventListener('touchstart', e => { if (beside(e) && e.cancelable) e.preventDefault(); }, { passive: false });
+    $('app').addEventListener('touchmove', e => { if (beside(e) && e.cancelable) e.preventDefault(); }, { passive: false });
+    $('app').addEventListener('touchend', e => {
+      if (!beside(e) || G.state !== 'question') return;
+      if (document.activeElement === box && !kbUp() && !guess) box.blur();     // focused, but its keyboard was put away: focus it afresh
+      if (document.activeElement !== box) box.focus();
+    });
+  }
   for (const b of $('langRow').children) b.addEventListener('click', () => setLang(b.dataset.lang, true));
   $('btnLang').addEventListener('click', () => setLang(lang === 'zh' ? 'en' : 'zh', true));
   G.best = loadBest();
