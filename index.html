@@ -2590,17 +2590,9 @@ const KC = (() => {
     else if (!up) guess = null;
     fit();
   }
-  // After an answer the keyboard goes away, so the whole picture is there for the climb. The box keeps the focus and is only told
-  // that it needs no keyboard: phones that follow that bring the keyboard back by themselves for the next question. If the keyboard
-  // is still up a moment later, the box gives up the focus instead (that always works), and the next question waits for a tap.
-  let plainBlur = false;                 // this phone ignores "no keyboard needed": found out the first time it is tried
-  function keyboardAway() {
-    const box = $('answer');
-    if (!PHONE || document.activeElement !== box || !kbUp()) return;
-    if (plainBlur) { box.blur(); return; }
-    box.setAttribute('inputmode', 'none'); expectKeyboard(false);
-    setTimeout(() => { if (G.state !== 'question' && document.activeElement === box && kbUp()) { plainBlur = true; box.blur(); } }, 1000);
-  }
+  // After an answer the box lets go of the keyboard, so the whole picture is there for the climb. The game never opens the
+  // keyboard for the player: it comes back when they tap the answer box.
+  function keyboardAway() { if (TOUCH) $('answer').blur(); }
   // the grey words in an empty answer box: on a phone with its keyboard away, they say to tap
   function hint() { const shown = guess ? guess.h < openH : kbUp(); $('answer').placeholder = TOUCH && G.state === 'question' && !shown ? T.tap : ''; }
 
@@ -2636,7 +2628,7 @@ const KC = (() => {
     Object.assign(G, { round: dealt.round, results: [], answers: [], qi: 0, H: H_PLAY,
                        stops: [], knightWy: 0, cam: 0, follow: true, mini: 0, fade: 0, ledge: 0, rescue: 0, climbing: false });
     setFloor(0); $('copyBox').hidden = true; $('copyMsg').textContent = '';
-    if (!startRound.seen) { startRound.seen = true; intro(); } else { G.outside = makeOutside(); G.sky = makeSky(); show('vPlay'); ask(true); }   // replays get a new set of things on and around the tower
+    if (!startRound.seen) { startRound.seen = true; intro(); } else { G.outside = makeOutside(); G.sky = makeSky(); show('vPlay'); ask(); }   // replays get a new set of things on and around the tower
   }
 
   // opening shot: sweep up the whole tower to the princess, then back down. Click or press a key to skip.
@@ -2648,26 +2640,22 @@ const KC = (() => {
       wait(1500, () => { setEnd(T.skip); tween(3000, k => { G.cam = top * (1 - easeIO(k)); }, endIntro); });
     });
   }
-  function endIntro(tapped) { anims.length = 0; G.cam = 0; G.follow = true; show('vPlay'); ask(tapped === true); }
+  function endIntro() { anims.length = 0; G.cam = 0; G.follow = true; show('vPlay'); ask(); }
   const skipIntro = e => {
     if (G.state !== 'intro' || performance.now() - G.introAt <= 700) return;                  // ignore the tap that started it
-    if (e.type === 'touchend' && e.cancelable) e.preventDefault();      // or the browser's follow-up click would take the focus off the answer box
-    endIntro(true);
+    if (e.type === 'touchend' && e.cancelable) e.preventDefault();      // or the browser's follow-up click would land on whatever the question puts under the finger
+    endIntro();
   };
   addEventListener('click', skipIntro); addEventListener('touchend', skipIntro, { passive: false }); addEventListener('keydown', skipIntro);
 
-  function ask(tapped) {
+  function ask() {
     $('count').textContent = T.count(G.qi + 1, KC.ROUND);
     const text = G.round[G.qi].prompt, wide = /[\u3400-\u9fff]/.test(text) ? 2 : 1, el = $('prompt');   // long questions are set a little smaller
     el.textContent = text; el.className = text.length * wide > 52 ? 'longer' : text.length * wide > 34 ? 'long' : '';
     const input = $('answer'); input.value = ''; input.classList.remove('locked');
     G.deadline = performance.now() + KC.SECONDS * 1000;
     G.state = 'question';
-    if (input.getAttribute('inputmode') === 'none') {              // the keyboard was sent away for the climb: call it back
-      input.removeAttribute('inputmode');
-      if (document.activeElement === input) expectKeyboard(true, 900);
-    }
-    if (!TOUCH || tapped) input.focus();     // a phone opens its keyboard only on a tap (or by itself, as above)
+    if (!TOUCH) input.focus();               // on a phone the keyboard waits for a tap on the box
     fit();                                   // the question may take one line or two
     setChip('', '');
   }
@@ -2805,17 +2793,12 @@ const KC = (() => {
   $('answer').addEventListener('blur', () => expectKeyboard(false));
   if (PHONE) {
     vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); addEventListener('resize', fit); addEventListener('orientationchange', fit);
-    // a tap beside the answer box must not close the keyboard or drag the page about; if the keyboard is away, the tap brings it back
+    // a tap beside the answer box must not close the keyboard or drag the page about
     const box = $('answer'), beside = e => !$('vPlay').hidden && !(e.target.closest && e.target.closest('button, input'));
     $('app').addEventListener('touchstart', e => { if (beside(e) && e.cancelable) e.preventDefault(); }, { passive: false });
     $('app').addEventListener('touchmove', e => { if (beside(e) && e.cancelable) e.preventDefault(); }, { passive: false });
     // a tap on the box when it has the focus but no keyboard (by the click: at touch-end the box would move from under the finger before the browser's own click lands)
     box.addEventListener('click', () => { if (G.state === 'question' && document.activeElement === box && !kbUp() && !guess) expectKeyboard(true, 900); });
-    $('app').addEventListener('touchend', e => {
-      if (!beside(e) || G.state !== 'question') return;
-      if (document.activeElement === box && !kbUp() && !guess) box.blur();     // focused, but its keyboard was put away: focus it afresh
-      if (document.activeElement !== box) box.focus();
-    });
   }
   for (const b of $('langRow').children) b.addEventListener('click', () => setLang(b.dataset.lang, true));
   $('btnLang').addEventListener('click', () => setLang(lang === 'zh' ? 'en' : 'zh', true));
