@@ -67,7 +67,6 @@
   body { touch-action: manipulation; }
   #answer.locked { opacity: .7; }
   #answer::placeholder { color: #5a648f; opacity: 1; }
-  #answer:focus::placeholder { color: transparent; }
   /* phones, while a question is up: the game is pinned to the part of the screen the keyboard leaves free (see fit()) */
   html.fit, html.fit body { height: 100%; overflow: hidden; overscroll-behavior: none; }
   html.fit #app { position: fixed; top: 0; left: 0; right: 0; margin: 0 auto; display: flex; flex-direction: column; touch-action: none; }
@@ -2538,7 +2537,7 @@ const KC = (() => {
     if (keep) store.set('kc-lang', lang);
     document.documentElement.lang = T.html; document.title = lang === 'zh' ? '骑士攀塔 Knight Climb' : 'Knight Climb';
     $('tTitle').textContent = T.title; $('tSub').textContent = T.sub; $('btnStart').textContent = T.start; $('btnRestart').textContent = T.restart;
-    $('btnAgain').textContent = T.again; $('btnCopy').textContent = T.copy; $('btnLang').textContent = T.other; $('answer').setAttribute('aria-label', T.answer); $('answer').placeholder = TOUCH ? T.tap : '';
+    $('btnAgain').textContent = T.again; $('btnCopy').textContent = T.copy; $('btnLang').textContent = T.other; $('answer').setAttribute('aria-label', T.answer); hint();
     for (const b of $('langRow').children) b.setAttribute('aria-pressed', String(b.dataset.lang === lang));
     $('langRow').hidden = $('btnLang').hidden = !BANKS.zh.length;
     $('hudFloor').textContent = T.floor(setFloor.v || 0); $('hudBest').textContent = T.best(G.best || 0); $('copyMsg').textContent = '';
@@ -2556,7 +2555,7 @@ const KC = (() => {
     const root = document.documentElement, app = $('app'), scene = $('scene'), on = PHONE && !$('vPlay').hidden;
     if (!on) {
       if (root.classList.contains('fit')) { root.classList.remove('fit', 'tight'); app.style.top = app.style.height = app.style.width = scene.style.height = cv.style.objectPosition = ''; scrollTo(0, 0); }
-      view.top = 0; view.rows = HV; guess = null; fitW = 0; return;
+      view.top = 0; view.rows = HV; guess = null; fitW = 0; hint(); return;
     }
     const real = vv.height;
     if (Math.abs(vv.width - fitW) > 1) {                                           // just pinned, or the phone was turned round: measure afresh
@@ -2571,7 +2570,7 @@ const KC = (() => {
     const sh = Math.round(clamp(h - $('panel').offsetHeight, 60, unit * HV)), rows = Math.min(HV, sh / unit);
     scene.style.height = sh + 'px';
     view.rows = rows; band(true);
-    root.classList.toggle('tight', rows < 120);
+    root.classList.toggle('tight', rows < 120); hint();
   }
   // which rows are on show when the picture is cut down: the knight stays near the bottom of the band, so what is coming is
   // in sight above him. Worked out from where he rests on the screen (the ground at first, higher once the camera follows).
@@ -2582,13 +2581,28 @@ const KC = (() => {
     view.top = top; cv.style.objectPosition = '50% ' + (view.rows < HV ? (top / (HV - view.rows) * 100).toFixed(3) : 0) + '%';
   }
   // the keyboard is on its way in or out: lay the screen out for where it will be, so nothing jumps when it gets there
-  function expectKeyboard(up) {
+  function expectKeyboard(up, ms) {
     if (!PHONE || $('vPlay').hidden || !openH || vv.width > 600) return;
-    if (up && !kbUp()) guess = { h: Math.round(openH * share), from: vv.height, until: 0 };     // holds until the keyboard is measured or the box loses the focus (some browsers never report it)
+    // coming up: holds until the keyboard is measured or the box loses the focus (some browsers never report it), or for ms if given
+    if (up && !kbUp()) { guess = { h: Math.round(openH * share), from: vv.height, until: ms ? Date.now() + ms : 0 }; if (ms) setTimeout(fit, ms + 50); }
+    else if (up) guess = null;                  // it is up already
     else if (!up && kbUp()) { guess = { h: openH, from: vv.height, until: Date.now() + 1200 }; setTimeout(fit, 1250); }
     else if (!up) guess = null;
     fit();
   }
+  // After an answer the keyboard goes away, so the whole picture is there for the climb. The box keeps the focus and is only told
+  // that it needs no keyboard: phones that follow that bring the keyboard back by themselves for the next question. If the keyboard
+  // is still up a moment later, the box gives up the focus instead (that always works), and the next question waits for a tap.
+  let plainBlur = false;                 // this phone ignores "no keyboard needed": found out the first time it is tried
+  function keyboardAway() {
+    const box = $('answer');
+    if (!PHONE || document.activeElement !== box || !kbUp()) return;
+    if (plainBlur) { box.blur(); return; }
+    box.setAttribute('inputmode', 'none'); expectKeyboard(false);
+    setTimeout(() => { if (G.state !== 'question' && document.activeElement === box && kbUp()) { plainBlur = true; box.blur(); } }, 1000);
+  }
+  // the grey words in an empty answer box: on a phone with its keyboard away, they say to tap
+  function hint() { const shown = guess ? guess.h < openH : kbUp(); $('answer').placeholder = TOUCH && G.state === 'question' && !shown ? T.tap : ''; }
 
   // ---------- screens ----------
   const VIEWS = ['vTitle', 'vPlay', 'vEnd', 'vResults'];
@@ -2647,11 +2661,15 @@ const KC = (() => {
     const text = G.round[G.qi].prompt, wide = /[\u3400-\u9fff]/.test(text) ? 2 : 1, el = $('prompt');   // long questions are set a little smaller
     el.textContent = text; el.className = text.length * wide > 52 ? 'longer' : text.length * wide > 34 ? 'long' : '';
     const input = $('answer'); input.value = ''; input.classList.remove('locked');
-    if (!TOUCH || tapped) input.focus();     // a phone opens its keyboard only on a tap; after that the box keeps it for the whole round
-    fit();                                   // the question may take one line or two
-    setChip('', '');
     G.deadline = performance.now() + KC.SECONDS * 1000;
     G.state = 'question';
+    if (input.getAttribute('inputmode') === 'none') {              // the keyboard was sent away for the climb: call it back
+      input.removeAttribute('inputmode');
+      if (document.activeElement === input) expectKeyboard(true, 900);
+    }
+    if (!TOUCH || tapped) input.focus();     // a phone opens its keyboard only on a tap (or by itself, as above)
+    fit();                                   // the question may take one line or two
+    setChip('', '');
   }
 
   function submit(timedOut) {
@@ -2662,7 +2680,7 @@ const KC = (() => {
       if (!TOUCH) input.focus();
       return;
     }
-    G.state = 'climb'; input.classList.add('locked');      // not disabled: that would close a phone's keyboard after every answer
+    G.state = 'climb'; input.classList.add('locked'); keyboardAway(); hint();
     const h0 = KC.height(G.results), f0 = KC.total(G.results);
     G.results.push(m ? m.tier : null); G.answers.push(m ? m.answer : null);
     const h1 = KC.height(G.results), f1 = KC.total(G.results);
@@ -2791,6 +2809,8 @@ const KC = (() => {
     const box = $('answer'), beside = e => !$('vPlay').hidden && !(e.target.closest && e.target.closest('button, input'));
     $('app').addEventListener('touchstart', e => { if (beside(e) && e.cancelable) e.preventDefault(); }, { passive: false });
     $('app').addEventListener('touchmove', e => { if (beside(e) && e.cancelable) e.preventDefault(); }, { passive: false });
+    // a tap on the box when it has the focus but no keyboard (by the click: at touch-end the box would move from under the finger before the browser's own click lands)
+    box.addEventListener('click', () => { if (G.state === 'question' && document.activeElement === box && !kbUp() && !guess) expectKeyboard(true, 900); });
     $('app').addEventListener('touchend', e => {
       if (!beside(e) || G.state !== 'question') return;
       if (document.activeElement === box && !kbUp() && !guess) box.blur();     // focused, but its keyboard was put away: focus it afresh
