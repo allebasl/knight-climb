@@ -2647,6 +2647,8 @@ const KC = (() => {
   function draw(time) {
     const H = G.H, cam = G.cam, tc = clamp(cam / (H - 95), 0, 1), lowFx = quality === 0;
     const speed = Math.abs(G.vel || 0), rush = clamp((speed - 140) / 900, 0, 1);     // rush: 0 at a stroll, 1 at full flight
+    const grade = G.climbing ? G.rushT || 0 : 0;              // how rare the answer being climbed for is: 0 Common .. 4 Legendary
+    const soar = G.climbing ? clamp((speed - 120) / Math.max(60, (G.rushV || 800) * 0.75 - 120), 0, 1) : 0;     // 0 at a crawl, 1 in full flight, whatever this climb's top speed
     const far = speed > 2600;                // the opening sweep goes so fast that single things would only flicker: they are left out until it slows
 
     // sky
@@ -3011,18 +3013,30 @@ const KC = (() => {
       };
       if (G.climbing) {
         const fast = clamp((speed - 60) / 300, 0, 1), col = G.rushCol || '#ffffff';
-        if (rush > 0 && !lowFx) {                             // in full flight: a glow in the colour of the answer, and sparks torn off behind him
-          const beat = Math.sin(time / 90);
-          c.fillStyle = col; c.globalAlpha = 0.08 + 0.1 * rush; c.beginPath(); c.arc(kx + 4, kFeet - 11, 17 + beat, 0, 7); c.fill();
-          c.globalAlpha = 0.12 + 0.16 * rush; c.beginPath(); c.arc(kx + 4, kFeet - 11, 10 - beat, 0, 7); c.fill();
-          G.trail = (G.trail || 0) + rush * (G.rushK || 0.5) * 120 * (G.dt || 0);
+        // What goes with him in flight grows with the rarity of the answer: nothing much for a Common one,
+        // a wide pulsing glow and a thick plume of sparks for a Legendary one.
+        if (soar > 0 && grade > 0) {                          // the glow: a disc of 3-pixel blocks in the answer's colour, wider for a rarer answer; the two best pulse
+          const cells = [0, 3, 4, 5, 6][grade] + (grade >= 3 && Math.floor(time / 170) % 2 ? 1 : 0), size = (cells * 2 + 1) * 3;
+          c.globalAlpha = soar * [0, 0.36, 0.42, 0.46, 0.5][grade];
+          put(stamp('glow' + grade + '-' + cells, size, size, () => {
+            for (let j = -cells; j <= cells; j++) for (let i = -cells; i <= cells; i++) {
+              const d = Math.sqrt(i * i + j * j) / (cells + 0.3); if (d > 1) continue;
+              c.globalAlpha = d > 0.74 ? 0.3 : d > 0.45 ? 0.6 : 1; px((cells + i) * 3, (cells + j) * 3, 3, 3, col);
+            }
+            c.globalAlpha = 1;
+          }), kx + 4 - size / 2, kFeet - 11 - size / 2);
+          c.globalAlpha = 1;
+        }
+        if (soar > 0 && !lowFx) {                             // sparks torn off behind him: more of them, longer, wider spread and longer lived for a rarer answer
+          G.trail = (G.trail || 0) + soar * [10, 34, 72, 125, 195][grade] * (G.dt || 0);
           while (G.trail >= 1) {
             G.trail--;
-            if (sparks.length < 170) sparks.push({ x: kx - 1 + Math.random() * 10, y: kFeet - 3 + Math.random() * 5, vx: (Math.random() - 0.5) * 22, vy: speed * (0.3 + Math.random() * 0.45),
-                                                   life: 0.2 + Math.random() * 0.3, max: 0.5, l: 2 + Math.random() * 5 * rush, col: Math.random() < 0.65 ? col : '#ffffff' });
+            if (sparks.length < 210) sparks.push({ x: kx - 1 + Math.random() * 10, y: kFeet - 3 + Math.random() * 5, vx: (Math.random() - 0.5) * [8, 14, 20, 27, 36][grade], vy: speed * (0.3 + Math.random() * 0.45),
+                                                   life: 0.2 + Math.random() * [0.1, 0.2, 0.3, 0.4, 0.5][grade], max: 0.6, l: 2 + Math.random() * [1, 3, 5, 7, 10][grade],
+                                                   w: grade >= 3 && Math.random() < (grade - 2) * 0.22 ? 2 : 1, col: grade && Math.random() < 0.7 ? col : '#ffffff' });
           }
         }
-        for (let g = 3; g >= 1; g--) { c.globalAlpha = fast * 0.3 / g; sprite(KN.torso, KN.pal, kx - 4, kFeet - 22 + g * (5 + fast * 8)); }
+        for (let g = [1, 2, 3, 3, 4][grade]; g >= 1; g--) { c.globalAlpha = fast * [0.2, 0.25, 0.3, 0.34, 0.38][grade] / g; sprite(KN.torso, KN.pal, kx - 4, kFeet - 22 + g * (5 + fast * 8)); }     // after-images
         c.globalAlpha = 1;
         kn(kFeet - 22 + (0.5 - 0.5 * Math.cos(G.kph * 2 * Math.PI)), G.kph || 0, true);
         for (let i = 0; i < 3; i++) { const t = (G.knightWy * 0.9 + i * 9) % 26; c.globalAlpha = 0.5 * (1 - t / 26); px(kx - 5 + i * 8, kFeet + 1 + t, 1, 1, '#d8dcea'); }
@@ -3051,7 +3065,7 @@ const KC = (() => {
       if (p.life <= 0) { sparks.splice(i, 1); continue; }
       p.vy += 34 * dt; p.vx *= 1 - 0.9 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
       if (p.y > HV + 12) { sparks.splice(i, 1); continue; }
-      if (p.l) { c.globalAlpha = Math.min(1, p.life / p.max * 1.8); px(p.x, p.y - p.l, 1, p.l, p.col); continue; }     // a spark of the trail: a short upright dash
+      if (p.l) { c.globalAlpha = Math.min(1, p.life / p.max * 1.8); px(p.x, p.y - p.l, p.w || 1, p.l, p.col); continue; }     // a spark of the trail: a short upright dash
       const k = p.life / p.max; if (k < 0.4 && (i + Math.floor(time / 70)) % 3 === 0) continue;      // twinkle out
       c.globalAlpha = Math.min(1, k * 1.6); px(p.x, p.y, 1, 1, k > 0.75 ? '#ffffff' : p.col);
       c.globalAlpha = Math.min(1, k * 1.6) * 0.35; px(p.x - p.vx * 0.04, p.y - p.vy * 0.04, 1, 1, p.col);
@@ -3062,23 +3076,26 @@ const KC = (() => {
     if (!far) for (const cl of clouds) if (cl.front) drawCloud(cl, time);
 
     // motion blur: pixel streaks that stretch the faster the view is moving
-    const blur = clamp((speed - 50) / 420, 0, 1), tint = G.climbing ? G.rushCol : null;     // during a climb every third streak takes the answer's colour
+    const blur = clamp((speed - 50) / 420, 0, 1), tint = G.climbing ? G.rushCol : null, tinted = [0, 3, 4, 6, 8][grade];     // during a climb some streaks take the answer's colour: more for a rarer answer
     for (let i = 0; i < streaks.length; i++) {
       const st = streaks[i];
       st.y = (((st.y + (G.vel || 0) * (G.dt || 0) * 1.15) % 260) + 260) % 260;
       if (blur <= 0 || (lowFx && i % 3)) continue;            // a slow phone draws a third of them
       const onWall = st.x >= TX && st.x < TX + TW, len = st.l * (0.4 + 3 * blur);
-      c.globalAlpha = blur * (onWall ? 0.2 : 0.5); px(st.x, st.y - 45 - (G.vel > 0 ? len : 0), 1, len, tint && i % 3 === 0 ? tint : '#ffffff');
+      c.globalAlpha = blur * (onWall ? 0.2 : 0.5); px(st.x, st.y - 45 - (G.vel > 0 ? len : 0), 1, len, tint && i % 12 < tinted ? tint : '#ffffff');
     }
     c.globalAlpha = 1;
-    // the edges of the picture darken while he flies, more for a rarer answer
-    if (rush > 0 && !lowFx && (G.climbing || G.state === 'intro')) {
-      c.globalAlpha = rush * (G.climbing ? G.rushK || 0.5 : 0.5);
-      put(stamp('tunnel', W, HV, () => {                      // a soft shade that deepens towards the corners, as smooth as the glow round the knight
-        c.save(); c.translate(W / 2, HV / 2); c.scale(W / 2, HV / 2 / Math.sqrt(0.8));
-        const g = c.createRadialGradient(0, 0, 0.45, 0, 0, 1.2);
-        for (const [at, a] of [[0, 0], [0.2, 0.05], [0.4, 0.17], [0.6, 0.38], [0.8, 0.66], [1, 0.92]]) g.addColorStop(at, 'rgba(5,8,28,' + a + ')');
-        c.fillStyle = g; c.fillRect(-1, -1, 2, 2); c.restore();
+    // the edges of the picture darken while he flies: not at all for a Common answer, fully for a Legendary one
+    const dusk = lowFx ? 0 : G.climbing ? soar * [0, 0.25, 0.5, 0.78, 1][grade] : G.state === 'intro' ? rush * 0.5 : 0;
+    if (dusk > 0) {
+      c.globalAlpha = dusk;
+      put(stamp('tunnel', W, HV, () => {                      // dark blocks that deepen towards the corners: small ones, in gentle steps
+        for (let y = 0; y < HV; y += 3) for (let x = 0; x < W; x += 3) {
+          const dx = (x + 1.5 - W / 2) / (W / 2), dy = (y + 1.5 - HV / 2) / (HV / 2);
+          const a = Math.round(Math.pow(clamp((Math.sqrt(dx * dx + dy * dy * 0.8) - 0.5) / 0.74, 0, 1), 1.2) * 9) / 10;
+          if (a > 0) { c.globalAlpha = a; px(x, y, 3, 3, '#05081c'); }
+        }
+        c.globalAlpha = 1;
       }), 0, 0);
       c.globalAlpha = 1;
     }
@@ -3293,7 +3310,7 @@ const KC = (() => {
     const nth = G.results.filter(Boolean).length - 1, toTop = f1 >= KC.TOWER, ti = KC.TIERS.indexOf(m.tier), gain = f1 - f0, dist = gain * PXF;
     const fl = flight(dist, [460, 640, 820, 1000, 1100][ti], 0.5, [1.7, 2.0, 2.3, 2.6, 3.0][ti] * (toTop ? 1.25 : [1.15, 1.1, 1.05][nth] || 1));
     const BRACE = 0.26, dur = (BRACE + fl.dur) * 1000;
-    G.rushCol = TIER_COLOR[m.tier]; G.rushK = [0.4, 0.55, 0.7, 0.85, 1][ti]; G.trail = 0;
+    G.rushCol = TIER_COLOR[m.tier]; G.rushT = ti; G.rushV = fl.vmax; G.trail = 0;
     let launched = false, landed = false, slim = false, shown = -1;
     const wide = [...T.plus(gain)].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x2e7f ? 2 : 1), 0) + 'ch';      // room for the final count, so the strip keeps its width
     tween(dur, k => {
