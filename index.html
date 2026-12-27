@@ -69,7 +69,7 @@
   html:lang(zh) body { font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "WenQuanYi Zen Hei", sans-serif; }
   html:lang(zh) h1 { letter-spacing: .12em; }
   body { touch-action: manipulation; }
-  #answer.locked { opacity: .7; }
+  #answer.locked { opacity: .7; pointer-events: none; }
   #answer::placeholder { color: #5a648f; opacity: 1; }
   /* phones, while a question is up: the game is pinned to the part of the screen the keyboard leaves free (see fit()) */
   html.fit, html.fit body { height: 100%; overflow: hidden; overscroll-behavior: none; }
@@ -3074,12 +3074,11 @@ const KC = (() => {
     // the edges of the picture darken while he flies, more for a rarer answer
     if (rush > 0 && !lowFx && (G.climbing || G.state === 'intro')) {
       c.globalAlpha = rush * (G.climbing ? G.rushK || 0.5 : 0.5);
-      put(stamp('tunnel', W, HV, () => {
-        for (let y = 0; y < HV; y += 5) for (let x = 0; x < W; x += 5) {
-          const dx = (x + 2.5 - W / 2) / (W / 2), dy = (y + 2.5 - HV / 2) / (HV / 2), a = Math.round(clamp((Math.sqrt(dx * dx + dy * dy * 0.8) - 0.6) / 0.62, 0, 1) * 5) / 5;
-          if (a > 0) { c.globalAlpha = a; px(x, y, 5, 5, '#05081c'); }
-        }
-        c.globalAlpha = 1;
+      put(stamp('tunnel', W, HV, () => {                      // a soft shade that deepens towards the corners, as smooth as the glow round the knight
+        c.save(); c.translate(W / 2, HV / 2); c.scale(W / 2, HV / 2 / Math.sqrt(0.8));
+        const g = c.createRadialGradient(0, 0, 0.45, 0, 0, 1.2);
+        for (const [at, a] of [[0, 0], [0.2, 0.05], [0.4, 0.17], [0.6, 0.38], [0.8, 0.66], [1, 0.92]]) g.addColorStop(at, 'rgba(5,8,28,' + a + ')');
+        c.fillStyle = g; c.fillRect(-1, -1, 2, 2); c.restore();
       }), 0, 0);
       c.globalAlpha = 1;
     }
@@ -3251,7 +3250,7 @@ const KC = (() => {
     $('count').textContent = T.count(G.qi + 1, KC.ROUND);
     const text = G.round[G.qi].prompt, wide = /[\u3400-\u9fff]/.test(text) ? 2 : 1, el = $('prompt');   // long questions are set a little smaller
     el.textContent = text; el.className = text.length * wide > 52 ? 'longer' : text.length * wide > 34 ? 'long' : '';
-    const input = $('answer'); input.value = ''; input.classList.remove('locked');
+    const input = $('answer'); input.value = ''; input.classList.remove('locked'); input.readOnly = false;
     G.deadline = performance.now() + KC.SECONDS * 1000;
     G.state = 'question';
     if (!TOUCH) input.focus();               // on a phone the keyboard waits for a tap on the box
@@ -3267,7 +3266,7 @@ const KC = (() => {
       if (!TOUCH) input.focus();
       return;
     }
-    G.state = 'climb'; input.classList.add('locked'); keyboardAway(); hint();
+    G.state = 'climb'; input.classList.add('locked'); input.readOnly = true; keyboardAway(); hint();     // locked: the box takes no taps and no typing until the next question
     const h0 = KC.height(G.results), f0 = KC.total(G.results);
     G.results.push(m ? m.tier : null); G.answers.push(m ? m.answer : null);
     const h1 = KC.height(G.results), f1 = KC.total(G.results);
