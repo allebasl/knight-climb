@@ -37,11 +37,15 @@
   #timerBar { display: block; height: 100%; width: 100%; background: #5be08a; transform-origin: left center; }
   #pop { position: absolute; left: 50%; top: 24%; transform: translate(-50%, -50%) scale(0); min-width: 62%; text-align: center; pointer-events: none; z-index: 5; line-height: 1.2;
          background: #0b1022; border: 4px solid var(--pc, #e8ecff); box-shadow: 0 0 0 4px #0b1022, 0 0 0 6px var(--pc, #e8ecff), 0 10px 0 #0006; padding: 12px 14px; opacity: 0; }
-  #pop.on { animation: popIn 1.9s steps(24) forwards; }
+  #pop.on { animation: popIn .4s steps(8) forwards; }
+  #pop.off { animation: popOut .45s steps(8) forwards; }
   #popTier { font-size: 26px; font-weight: bold; letter-spacing: 2px; color: var(--pc, #e8ecff); }
   #popFloors { font-size: 17px; font-weight: bold; margin-top: 6px; color: #fff; }
-  @keyframes popIn { 0% { transform: translate(-50%, -50%) scale(0); opacity: 0; } 8% { transform: translate(-50%, -50%) scale(1.25); opacity: 1; } 14% { transform: translate(-50%, -50%) scale(0.95); }
-                     20%, 80% { transform: translate(-50%, -50%) scale(1); opacity: 1; } 100% { transform: translate(-50%, -62%) scale(1); opacity: 0; } }
+  @keyframes popIn { 0% { transform: translate(-50%, -50%) scale(0); opacity: 0; } 40% { transform: translate(-50%, -50%) scale(1.25); opacity: 1; } 70% { transform: translate(-50%, -50%) scale(0.95); opacity: 1; }
+                     100% { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
+  @keyframes popOut { 0% { transform: translate(-50%, -50%) scale(1); opacity: 1; } 100% { transform: translate(-50%, -62%) scale(1); opacity: 0; } }
+  #popFloors.hit { animation: popHit .4s steps(8); }
+  @keyframes popHit { 0% { transform: scale(1.7); color: var(--pc, #fff); } 60% { transform: scale(0.94); } 100% { transform: scale(1); } }
   #chip { margin-top: 12px; min-height: 32px; font-weight: bold; font-size: 13px; padding: 7px 10px;
           display: flex; justify-content: space-between; color: #151a3a; }
   #chip.miss { color: #ff9a9a; padding-left: 0; }
@@ -76,9 +80,14 @@
   html.fit #prompt { margin: 2px 0 8px; min-height: 0; }
   html.fit #timer { margin-top: 8px; }
   html.fit #chip { margin-top: 8px; min-height: 28px; padding: 5px 10px; }
-  html.tight #pop { top: 58px; min-width: 0; padding: 6px 12px; display: flex; gap: 10px; align-items: baseline; white-space: nowrap; }
-  html.tight #popTier { font-size: 18px; letter-spacing: 1px; }
-  html.tight #popFloors { font-size: 14px; margin-top: 0; }
+  /* the slim strip under the floor counter: used while the keyboard is up, and once a climb is under way so the view ahead is clear */
+  html.tight #pop, #pop.slim { top: 58px; min-width: 0; padding: 6px 12px; display: flex; gap: 10px; align-items: baseline; white-space: nowrap; }
+  html.tight #popTier, #pop.slim #popTier { font-size: 18px; letter-spacing: 1px; }
+  html.tight #popFloors, #pop.slim #popFloors { font-size: 14px; margin-top: 0; }
+  #pop.slim { top: 62px; }
+  #pop.slim #popFloors { text-align: left; }
+  #pop.on.slim { animation: popSlim .25s steps(5) forwards; }
+  @keyframes popSlim { 0% { transform: translate(-50%, -50%) scale(1.25); opacity: 1; } 100% { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -2045,7 +2054,8 @@ const KC = (() => {
   const TIERS = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
   const FLOORS = { common: 20, uncommon: 40, rare: 60, epic: 80, legendary: 100 };
   const TOWER = 700, ROUND = 7, SECONDS = 25;
-  // how much of the tower's height on screen each question owns; they shrink and add up to 1
+  // how much of the small tower at the side of the screen each climb owns; they shrink and add up to 1
+  // (on the big picture every floor has the same height)
   const SHARES = [0.28, 0.22, 0.17, 0.13, 0.09, 0.06, 0.05];
   const SQUARES = { common: '⬜', uncommon: '🟩', rare: '🟦', epic: '🟪', legendary: '🟨' };
 
@@ -2310,8 +2320,9 @@ const KC = (() => {
   const snap = v => Math.round(v * SS) / SS;
   const BASE = 150;                 // screen row of the ground when the camera is at the bottom
   const view = { top: 0, rows: HV };   // the rows of the picture on show: all of them, except on a phone with its keyboard up (see fit())
-  const H_PLAY = 3000;              // tower height in pixels during play (stretched picture)
-  const PX_PER_FLOOR = 4, H_TRUE = KC.TOWER * PX_PER_FLOOR;   // true scale, used in the ending
+  const PXF = 30;                   // pixels of wall per floor during play: every floor is the same climb, so a rarer answer always travels further
+  const H_PLAY = KC.TOWER * PXF;    // tower height in pixels during play
+  const PX_PER_FLOOR = 4, H_TRUE = KC.TOWER * PX_PER_FLOOR;   // a shorter picture of the same tower, for the ending, so the floors that were missed scroll by in a few seconds
   const TX = 42, TW = 56;           // tower wall position and width
   const TIER_COLOR = { common: '#b8c0d8', uncommon: '#5be08a', rare: '#5bb8ff', epic: '#c58bff', legendary: '#ffd866' };
 
@@ -2368,11 +2379,11 @@ const KC = (() => {
 
   const stars = Array.from({ length: 150 }, () => ({ x: (R() * W) | 0, y: R() * 230, p: R() * 6.28, big: R() > .88 }));
   const clouds = [];
-  for (let i = 0; i < 44; i++) clouds.push({ x: R() * 220, f: 0.09 + R() * 0.36, w: (18 + R() * 24) | 0, sp: 1 + R() * 3, front: false });
-  for (let i = 0; i < 26; i++) clouds.push({ x: i * 9 + R() * 12, f: 0.46 + R() * 0.08, w: (32 + R() * 18) | 0, sp: 0.6 + R(), front: true });
+  for (let i = 0; i < 300; i++) clouds.push({ x: R() * 220, f: 0.06 + R() * 0.4, w: (18 + R() * 24) | 0, sp: 1 + R() * 3, front: false });
+  for (let i = 0; i < 96; i++) clouds.push({ x: i * 9 + R() * 12, f: 0.475 + R() * 0.04, w: (32 + R() * 18) | 0, sp: 0.6 + R(), front: true });
   for (const cl of clouds) { const col = mix(sky(cl.f), [255, 255, 255], 0.5); cl.col = rgb(col); cl.shade = rgb(mix(col, sky(cl.f), 0.6)); }
   const skyBands = {};              // sky colours by height, worked out once per tower height
-  const birds = Array.from({ length: 9 }, () => ({ x: R() * 200, f: 0.05 + R() * 0.13, sp: 6 + R() * 6 }));
+  const birds = Array.from({ length: 22 }, () => ({ x: R() * 200, f: 0.008 + R() * 0.1, sp: 6 + R() * 6 }));
 
   const PRINCESS = ['....y..yy..y....', '....yyyyyyyy....', '....yYyppyYy....', '...hhhhhhhhhh...', '..hhhhhhhhhhhh..', '.hhhsssssssshhh.', '.hhssssssssssHh.', '.hhsWkssssWksHh.', '.hhskksssskksHh.', '.hhsmssssssmsHh.', '.hhssssPPssssHh.', '.hhhsssssssshHh.', '.hh..ssssss..hh.', '.hh..wppppw..hh.', '.h..spppppps..h.', '....spppppPs....', '.....wwwwww.....', '....pppppppP....', '...pppppppppP...', '...ppPpppPppP...', '..pppppppppppP..', '..ppPpppPpppPP..', '.ppppppppppppPP.', '.wwwwwwwwwwwwww.'];
   const PRINCESS_SCARED = ['....y..yy..y....', '....yyyyyyyy....', '....yYyppyYy....', '...hhhhhhhhhh...', '..hhhhhhhhhhhh..', '.hhhsssssssshhh.', '.hhssssssssssHh.', '.hhsWkssssWksHh.', '.hhsWksssskWsHh.', '.hhstsssssstsHh.', '.hhsssskkssssHh.', '.hhhsssssssshHh.', '.hhs.ssssss.sHh.', '.hh.swppppws.hh.', '.h...pppppp...h.', '.....pppppP.....', '.....wwwwww.....', '....pppppppP....', '...pppppppppP...', '...ppPpppPppP...', '..pppppppppppP..', '..ppPpppPpppPP..', '.ppppppppppppPP.', '.wwwwwwwwwwwwww.'];     // wide eyes, open mouth, hands up by her face
@@ -2426,7 +2437,7 @@ const KC = (() => {
     for (let i = 0; i < 8; i += 3) { R(8 - (i >> 1), 23 + i, 1, 2, trim); R(12, 23 + i, 1, 2, trim); }
     R(3, 31, 18, 1, trim); R(3, 32, 18, 1, '#ffffff');
   }
-  const streaks = Array.from({ length: 34 }, () => ({ x: (R() * 132) | 0, y: R() * 260, l: 10 + R() * 26 }));
+  const streaks = Array.from({ length: 48 }, () => ({ x: (R() * 132) | 0, y: R() * 260, l: 10 + R() * 26 }));
   const HEART = ['.h.h.', 'hhhhh', '.hhh.', '..h..'];
 
   const sparks = [], rockets = []; let fwNext = 0;
@@ -2437,6 +2448,12 @@ const KC = (() => {
     for (let i = 0; i < n; i++) {
       const a = i / n * 6.283 + Math.random() * 0.2, v = ring ? 30 + Math.random() * 4 : 10 + Math.random() * 30, life = 0.9 + Math.random() * 0.7;
       sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 6, life, max: life, col: cols[i % 2] });
+    }
+  }
+  function burst(x, y, col, n, v) {
+    for (let i = 0; i < n; i++) {
+      const a = i / n * 6.283 + Math.random() * 0.3, s = v * (0.45 + Math.random() * 0.65), life = 0.35 + Math.random() * 0.5;
+      sparks.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 8, life, max: life, col: i % 3 ? col : '#ffffff' });
     }
   }
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -2575,12 +2592,12 @@ const KC = (() => {
     // each gets its own band of height, so two of them never cross paths
     const add = (type, lo, hi, sp, extra) => { let f = rnd(lo, hi); for (let n = 0; n < 30 && out.some(o => Math.abs(o.f - f) * H_PLAY < 48); n++) f = rnd(lo, hi);
       out.push(Object.assign({ type, f, sp: Math.random() < 0.5 ? sp : -sp, x: Math.random() * 230, ph: Math.random() * 6.28, col: col(), col2: col() }, extra)); };
-    for (let i = 0, n = 1 + Math.floor(Math.random() * 2); i < n; i++) add('island', 0.28, 0.78, 0, { x: Math.floor(Math.random() * 13), v: Math.floor(Math.random() * 4) });
-    for (let i = 0, n = 1 + Math.floor(Math.random() * 2); i < n; i++) add('balloon', 0.16, 0.6, rnd(1.5, 3));
-    for (let i = 0, n = 2 + Math.floor(Math.random() * 2); i < n; i++) add('flock', 0.05, 0.42, rnd(7, 11));
-    if (Math.random() < 0.7) add('airship', 0.45, 0.82, rnd(2, 4));
-    if (Math.random() < 0.6) add('wyrm', 0.35, 0.8, rnd(9, 14));
-    out.push({ type: 'lanterns', f: rnd(0.62, 0.9), sp: 0, x: 0, list: Array.from({ length: 7 }, () => ({ x: 4 + Math.random() * 126, y: Math.random() * 140, p: Math.random() * 6.28 })) });
+    for (let i = 0, n = 6 + Math.floor(Math.random() * 3); i < n; i++) add('island', 0.2, 0.8, 0, { x: Math.floor(Math.random() * 13), v: Math.floor(Math.random() * 4) });
+    for (let i = 0, n = 7 + Math.floor(Math.random() * 3); i < n; i++) add('balloon', 0.03, 0.6, rnd(1.5, 3));
+    for (let i = 0, n = 12 + Math.floor(Math.random() * 4); i < n; i++) add('flock', 0.02, 0.42, rnd(7, 11));
+    for (let i = 0, n = 2 + Math.floor(Math.random() * 3); i < n; i++) add('airship', 0.3, 0.85, rnd(2, 4));
+    for (let i = 0, n = 2 + Math.floor(Math.random() * 2); i < n; i++) add('wyrm', 0.35, 0.85, rnd(9, 14));
+    for (const [lo, hi] of [[0.5, 0.62], [0.66, 0.78], [0.82, 0.93]]) out.push({ type: 'lanterns', f: rnd(lo, hi), sp: 0, x: 0, list: Array.from({ length: 7 }, () => ({ x: 4 + Math.random() * 126, y: Math.random() * 140, p: Math.random() * 6.28 })) });
     return { list: out, star: Math.floor(Math.random() * 3) };       // star: which extra wonder hangs in the night sky near the top
   }
   function drawSkyThings(time, tc) {
@@ -2629,6 +2646,8 @@ const KC = (() => {
 
   function draw(time) {
     const H = G.H, cam = G.cam, tc = clamp(cam / (H - 95), 0, 1), lowFx = quality === 0;
+    const speed = Math.abs(G.vel || 0), rush = clamp((speed - 140) / 900, 0, 1);     // rush: 0 at a stroll, 1 at full flight
+    const far = speed > 2600;                // the opening sweep goes so fast that single things would only flicker: they are left out until it slows
 
     // sky
     const bands = skyBands[H] || (skyBands[H] = []);
@@ -2663,25 +2682,25 @@ const KC = (() => {
       px(6, 6, 3, 2, '#d9d3a4'); px(13, 12, 4, 3, '#d9d3a4'); px(7, 15, 2, 2, '#d9d3a4');
     }), 109, mY - 10);
 
-    // setting sun and far mountains, left behind as you climb
-    const sunY = 116 + cam * 0.4;
+    // setting sun and far mountains, sinking slowly away below as you climb
+    const sunY = 116 + cam * 0.09;
     if (sunY < HV + 16) {
       c.globalAlpha = 0.25; c.fillStyle = '#fff0b8'; c.beginPath(); c.arc(112, sunY, 22, 0, 7); c.fill(); c.globalAlpha = 1;
       put(stamp('sun', 27, 27, () => { for (let y = -13; y <= 13; y++) for (let x = -13; x <= 13; x++) if (x * x + y * y <= 170) px(13 + x, 13 + y, 1, 1, '#ffe9a8'); }), 99, sunY - 13);
     }
-    const mBase = BASE + cam * 0.55;
+    const mBase = BASE + cam * 0.13;
     if (mBase - 50 < HV) put(stamp('hills', W, 90, () => {
       const col = rgb(mix(sky(0.03), [70, 44, 96], 0.65));
       for (let x = 0; x < W; x++) { const h = 24 + 12 * Math.sin(x / 19 + 1) + 8 * Math.sin(x / 7.3) + 4 * Math.sin(x / 3.1); px(x, 48 - h, 1, h + 40, col); }
     }), 0, mBase - 48);
 
     // birds, low down
-    for (const b of birds) { const y = sy(b.f * H); if (y < -4 || y > HV) continue; const x = ((b.x + time / 1000 * b.sp) % (W + 30)) - 15, up = Math.floor(time / 260 + b.x) % 2; px(x, y, 1, 1, '#3a2440'); px(x - 1, y - (up ? 1 : 0), 1, 1, '#3a2440'); px(x + 1, y - (up ? 1 : 0), 1, 1, '#3a2440'); px(x - 2, y - (up ? 2 : -1), 1, 1, '#3a2440'); px(x + 2, y - (up ? 2 : -1), 1, 1, '#3a2440'); }
+    if (!far) for (const b of birds) { const y = sy(b.f * H); if (y < -4 || y > HV) continue; const x = ((b.x + time / 1000 * b.sp) % (W + 30)) - 15, up = Math.floor(time / 260 + b.x) % 2; px(x, y, 1, 1, '#3a2440'); px(x - 1, y - (up ? 1 : 0), 1, 1, '#3a2440'); px(x + 1, y - (up ? 1 : 0), 1, 1, '#3a2440'); px(x - 2, y - (up ? 2 : -1), 1, 1, '#3a2440'); px(x + 2, y - (up ? 2 : -1), 1, 1, '#3a2440'); }
 
-    drawSkyThings(time, tc);
+    if (!far) drawSkyThings(time, tc);
 
     // clouds behind the tower
-    for (const cl of clouds) if (!cl.front) drawCloud(cl, time);
+    if (!far) for (const cl of clouds) if (!cl.front) drawCloud(cl, time);
 
     // ground
     const gy = sy(0);
@@ -2706,17 +2725,24 @@ const KC = (() => {
       const sc = snap(cam), off = ((sc % 10) + 10) % 10 - 10, ys = snap(y0), ye = snap(bottom);
       if (ye > ys) {
         c.drawImage(tile, 0, Math.round((ys - off) * SS), TW * SS, Math.round((ye - ys) * SS), TX, ys, TW, ye - ys);
+        // at speed the courses of brick run together into upright bands
+        const smear = clamp((speed - 150) / 320, 0, 1);
+        if (smear > 0) {
+          c.globalAlpha = smear * 0.88;
+          c.drawImage(stamp('smear', TW, 1, () => { for (let x = 0; x < TW; x++) px(x, 0, 1, 1, rgb(mix([139, 147, 167], [98, 105, 126], (x % 5 ? 0.16 : 0.36) + 0.1 * hash(x + 40)))); }), TX, ys, TW, ye - ys);
+          c.globalAlpha = 1;
+        }
         c.globalAlpha = 0.28; px(TX, ys, TW, ye - ys, rgb(here)); c.globalAlpha = 1;
       }
       px(TX, y0, 3, bottom - y0, lite); px(TX + TW - 4, y0, 4, bottom - y0, dark);
       // windows
-      for (let wy = 34, i = 0; wy < H - 30; wy += 78, i++) {
+      if (!far) for (let wy = 34, i = 0; wy < H - 30; wy += 78, i++) {
         const y = sy(wy + 10), x = i % 2 ? 80 : 66; if (y < -12 || y > HV) continue;
         const glow = Math.sin(time / 400 + i) > 0.9 ? '#ffe9a8' : '#ffd866';
         px(x, y + 1, 7, 9, '#4d5366'); px(x + 1, y, 5, 1, '#4d5366'); px(x + 1, y + 2, 5, 7, glow); px(x + 2, y + 1, 3, 1, glow); px(x + 3, y + 2, 1, 7, '#c99a2e');
       }
       // variety: different things to pass on the way up, chosen by height so they are the same every game
-      for (let j = Math.max(0, Math.floor((cam - 80) / 78)); ; j++) {
+      if (!far) for (let j = Math.max(0, Math.floor((cam - 80) / 78)); ; j++) {
         const wy = 73 + j * 78; if (wy > H - 40) break;
         const y = sy(wy); if (y < -30) break; if (y > HV + 30) continue;
         const f = wy / H, r = hash(j), l = hash(j + 900), x = 63 + Math.floor(hash(j + 500) * 3) * 9, t = Math.floor(r * 15);
@@ -2786,7 +2812,7 @@ const KC = (() => {
         }
       }
       // a decorated landing at every height the knight stops at, put up the moment the answer is judged
-      if (H === H_PLAY) for (const st of G.stops || []) {
+      if (H === H_PLAY && !far) for (const st of G.stops || []) {
         const yF = sy(st.wy); if (yF < -20 || yF > HV + 70) continue;
         const col = st.col, tw = Math.floor(time / 300) % 2;
         if (st.wy > H - 70) continue;                          // keep clear of the princess's ledge
@@ -2912,7 +2938,7 @@ const KC = (() => {
       }
       // things fixed to the outside of the wall, on both sides
       const env = { wall, lite, dark, mortar, edge: dark };
-      for (const o of G.outside || []) {
+      if (!far) for (const o of G.outside || []) {
         if (o.wy > H - 60) continue;
         const y = sy(o.wy); if (y < -40 || y > HV + 40) continue;
         const right = o.side > 0; env.edge = right ? dark : lite;
@@ -2984,8 +3010,19 @@ const KC = (() => {
         });
       };
       if (G.climbing) {
-        const fast = clamp((Math.abs(G.vel || 0) - 60) / 200, 0, 1);
-        for (let g = 3; g >= 1; g--) { c.globalAlpha = fast * 0.3 / g; sprite(KN.torso, KN.pal, kx - 4, kFeet - 22 + g * (5 + fast * 6)); }
+        const fast = clamp((speed - 60) / 300, 0, 1), col = G.rushCol || '#ffffff';
+        if (rush > 0 && !lowFx) {                             // in full flight: a glow in the colour of the answer, and sparks torn off behind him
+          const beat = Math.sin(time / 90);
+          c.fillStyle = col; c.globalAlpha = 0.08 + 0.1 * rush; c.beginPath(); c.arc(kx + 4, kFeet - 11, 17 + beat, 0, 7); c.fill();
+          c.globalAlpha = 0.12 + 0.16 * rush; c.beginPath(); c.arc(kx + 4, kFeet - 11, 10 - beat, 0, 7); c.fill();
+          G.trail = (G.trail || 0) + rush * (G.rushK || 0.5) * 120 * (G.dt || 0);
+          while (G.trail >= 1) {
+            G.trail--;
+            if (sparks.length < 170) sparks.push({ x: kx - 1 + Math.random() * 10, y: kFeet - 3 + Math.random() * 5, vx: (Math.random() - 0.5) * 22, vy: speed * (0.3 + Math.random() * 0.45),
+                                                   life: 0.2 + Math.random() * 0.3, max: 0.5, l: 2 + Math.random() * 5 * rush, col: Math.random() < 0.65 ? col : '#ffffff' });
+          }
+        }
+        for (let g = 3; g >= 1; g--) { c.globalAlpha = fast * 0.3 / g; sprite(KN.torso, KN.pal, kx - 4, kFeet - 22 + g * (5 + fast * 8)); }
         c.globalAlpha = 1;
         kn(kFeet - 22 + (0.5 - 0.5 * Math.cos(G.kph * 2 * Math.PI)), G.kph || 0, true);
         for (let i = 0; i < 3; i++) { const t = (G.knightWy * 0.9 + i * 9) % 26; c.globalAlpha = 0.5 * (1 - t / 26); px(kx - 5 + i * 8, kFeet + 1 + t, 1, 1, '#d8dcea'); }
@@ -3013,6 +3050,8 @@ const KC = (() => {
       const p = sparks[i], dt = G.dt || 0; p.life -= dt;
       if (p.life <= 0) { sparks.splice(i, 1); continue; }
       p.vy += 34 * dt; p.vx *= 1 - 0.9 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.y > HV + 12) { sparks.splice(i, 1); continue; }
+      if (p.l) { c.globalAlpha = Math.min(1, p.life / p.max * 1.8); px(p.x, p.y - p.l, 1, p.l, p.col); continue; }     // a spark of the trail: a short upright dash
       const k = p.life / p.max; if (k < 0.4 && (i + Math.floor(time / 70)) % 3 === 0) continue;      // twinkle out
       c.globalAlpha = Math.min(1, k * 1.6); px(p.x, p.y, 1, 1, k > 0.75 ? '#ffffff' : p.col);
       c.globalAlpha = Math.min(1, k * 1.6) * 0.35; px(p.x - p.vx * 0.04, p.y - p.vy * 0.04, 1, 1, p.col);
@@ -3020,17 +3059,32 @@ const KC = (() => {
     c.globalAlpha = 1;
 
     // clouds in front (the cloud layer you climb through)
-    for (const cl of clouds) if (cl.front) drawCloud(cl, time);
+    if (!far) for (const cl of clouds) if (cl.front) drawCloud(cl, time);
 
     // motion blur: pixel streaks that stretch the faster the view is moving
-    const blur = lowFx ? 0 : clamp((Math.abs(G.vel || 0) - 50) / 260, 0, 1);
-    for (const st of streaks) {
+    const blur = clamp((speed - 50) / 420, 0, 1), tint = G.climbing ? G.rushCol : null;     // during a climb every third streak takes the answer's colour
+    for (let i = 0; i < streaks.length; i++) {
+      const st = streaks[i];
       st.y = (((st.y + (G.vel || 0) * (G.dt || 0) * 1.15) % 260) + 260) % 260;
-      if (blur <= 0) continue;
-      const onWall = st.x >= TX && st.x < TX + TW, len = st.l * (0.4 + 2.2 * blur);
-      c.globalAlpha = blur * (onWall ? 0.16 : 0.42); px(st.x, st.y - 45 - (G.vel > 0 ? len : 0), 1, len, '#ffffff');
+      if (blur <= 0 || (lowFx && i % 3)) continue;            // a slow phone draws a third of them
+      const onWall = st.x >= TX && st.x < TX + TW, len = st.l * (0.4 + 3 * blur);
+      c.globalAlpha = blur * (onWall ? 0.2 : 0.5); px(st.x, st.y - 45 - (G.vel > 0 ? len : 0), 1, len, tint && i % 3 === 0 ? tint : '#ffffff');
     }
     c.globalAlpha = 1;
+    // the edges of the picture darken while he flies, more for a rarer answer
+    if (rush > 0 && !lowFx && (G.climbing || G.state === 'intro')) {
+      c.globalAlpha = rush * (G.climbing ? G.rushK || 0.5 : 0.5);
+      put(stamp('tunnel', W, HV, () => {
+        for (let y = 0; y < HV; y += 5) for (let x = 0; x < W; x += 5) {
+          const dx = (x + 2.5 - W / 2) / (W / 2), dy = (y + 2.5 - HV / 2) / (HV / 2), a = Math.round(clamp((Math.sqrt(dx * dx + dy * dy * 0.8) - 0.6) / 0.62, 0, 1) * 5) / 5;
+          if (a > 0) { c.globalAlpha = a; px(x, y, 5, 5, '#05081c'); }
+        }
+        c.globalAlpha = 1;
+      }), 0, 0);
+      c.globalAlpha = 1;
+    }
+    // a flash of the answer's colour at the launch of a great climb
+    if (G.flash > 0) { c.globalAlpha = Math.min(1, G.flash) * 0.3; px(0, 0, W, HV, G.rushCol || '#ffffff'); c.globalAlpha = 1; G.flash -= (G.dt || 0) * 3.2; }
 
     // side tower: the whole climb at a glance
     const mx = 139, mTop = view.top + 30, mBot = Math.max(mTop + 14, Math.min(150, view.top + view.rows - 5)), my = mBot - clamp(G.mini, 0, 1) * (mBot - mTop);
@@ -3146,7 +3200,10 @@ const KC = (() => {
   const setFloor = n => { const v = Math.round(n); if (v !== setFloor.v) { setFloor.v = v; $('hudFloor').textContent = T.floor(v); } };
   const setEnd = text => { $('endLine').textContent = text; };
   // the pop-up window that announces each answer's rarity and floors
-  function popUp(title, sub, col) { const p = $('pop'); p.style.setProperty('--pc', col); $('popTier').textContent = title; $('popFloors').textContent = sub; p.classList.remove('on'); void p.offsetWidth; p.classList.add('on'); }
+  // It stays up for the whole climb, counting the floors as they pass, and leaves when popOff() is called.
+  function popUp(title, sub, col) { const p = $('pop'); p.style.setProperty('--pc', col); $('popTier').textContent = title; $('popFloors').textContent = sub; $('popFloors').classList.remove('hit'); $('popFloors').style.minWidth = ''; p.classList.remove('on', 'off', 'slim'); void p.offsetWidth; p.classList.add('on'); }
+  function popOff() { const p = $('pop'); if (p.classList.contains('on')) { p.classList.remove('on'); p.classList.add('off'); } }
+  const popClear = () => $('pop').classList.remove('on', 'off', 'slim');
   function setChip(left, right, tier) {
     const chip = $('chip');
     chip.className = tier ? '' : 'miss';
@@ -3161,7 +3218,7 @@ const KC = (() => {
 
   function startRound() {
     let np; do np = Math.floor(Math.random() * PRINCESSES.length); while (np === G.princess); G.princess = np;   // a different princess every round
-    anims.length = 0;
+    anims.length = 0; popClear();
     let saved = null; try { saved = JSON.parse(store.get('kc-deck-' + lang)); } catch (e) { saved = null; }
     // questions do not repeat until all have been asked; an order saved for a different set of questions is dropped, so new ones turn up at once
     const fits = saved && saved.count === BANKS[lang].length && Array.isArray(saved.deck);
@@ -3177,9 +3234,9 @@ const KC = (() => {
   function intro() {
     const top = G.H - 95;
     G.state = 'intro'; G.introAt = performance.now(); G.follow = false; show('vEnd'); setEnd(T.intro1);
-    tween(4400, k => { G.cam = top * easeGlide(k); }, () => {
+    tween(5200, k => { G.cam = top * easeGlide(k); }, () => {
       setEnd(T.intro2);
-      wait(1500, () => { setEnd(T.skip); tween(3000, k => { G.cam = top * (1 - easeIO(k)); }, endIntro); });
+      wait(1500, () => { setEnd(T.skip); tween(3400, k => { G.cam = top * (1 - easeIO(k)); }, endIntro); });
     });
   }
   function endIntro() { anims.length = 0; G.cam = 0; G.follow = true; show('vPlay'); ask(); }
@@ -3215,13 +3272,13 @@ const KC = (() => {
     G.results.push(m ? m.tier : null); G.answers.push(m ? m.answer : null);
     const h1 = KC.height(G.results), f1 = KC.total(G.results);
     if (m) { input.value = m.answer; setChip(T.tiers[m.tier], T.plus(KC.floors(m.tier)), m.tier);
-      popUp(T.tiers[m.tier] + (m.tier === 'legendary' ? (lang === 'zh' ? '！' : '!') : ''), T.plus(KC.floors(m.tier)), TIER_COLOR[m.tier]);
+      popUp(T.tiers[m.tier] + (m.tier === 'legendary' ? (lang === 'zh' ? '！' : '!') : ''), T.plus(0), TIER_COLOR[m.tier]);
       if (m.tier === 'legendary') shake(1100, 14); else shake(380, { common: 3, uncommon: 4, rare: 5, epic: 6 }[m.tier]); }
     else { setChip(T.timesUp, ''); popUp(T.timesUpBig, T.plus(0), '#ff6b6b'); shake(500, 6); }
     G.climbing = !!m;
     // every climb ends in a slow glide; the first three hold it longest, and so does the last climb to the princess
     if (m) {   // decorations near where he will stop: one cluster somewhere around him, one peeking in at the top edge as if the wall carries on
-      const stop = h1 * G.H, col = TIER_COLOR[m.tier];
+      const stop = f1 * PXF, col = TIER_COLOR[m.tier];
       const deal = () => { if (!G.deck || !G.deck.length) { G.deck = [...Array(22).keys()]; for (let i = 21; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [G.deck[i], G.deck[j]] = [G.deck[j], G.deck[i]]; } } return G.deck.pop(); };   // 22 designs, dealt without repeats
       // design 20 (the cannon) pokes out of the right-hand side, so it waits for a spot where nothing else hangs there
       const clearRight = wy => !(G.outside || []).some(o => o.side > 0 && o.wy - OUT[o.type].down < wy + 44 && o.wy + OUT[o.type].up > wy + 8);
@@ -3229,13 +3286,43 @@ const KC = (() => {
       const wyA = stop - 22 + Math.random() * 47, wyB = stop + 80 + Math.random() * 20;
       G.stops.push({ wy: wyA, col, k: rk(wyA) }, { wy: wyB, col, k: rk(wyB) });
     }
-    const nth = G.results.filter(Boolean).length - 1, toTop = f1 >= KC.TOWER;
-    const tail = toTop ? 2.6 : [2.5, 2.3, 2.0][nth] || 1.6;
-    const ez = k => 1 - Math.pow(1 - k * k * (3 - 2 * k), tail);
-    const dur = m ? clamp(1100 + (h1 - h0) * G.H * 5.2, 1600, 4800) * (1 + 0.4 * (tail - 1)) : 1;
-    tween(dur, k => { const h = h0 + (h1 - h0) * ez(k); G.knightWy = h * G.H; G.mini = h; setFloor(f0 + (f1 - f0) * ez(k)); },
-          () => { G.climbing = false; if (m && m.tier === 'legendary') shake(220, 3); });
-    wait(m ? dur + 650 : 1500, () => { G.qi++; if (G.qi < KC.ROUND) ask(); else finish(); });
+    const next = () => { G.qi++; if (G.qi < KC.ROUND) ask(); else finish(); };
+    if (!m) { wait(1250, popOff); wait(1500, next); return; }
+    // The climb: he braces, launches, flies at full speed, then glides a long way to rest. Every floor is the same stretch of
+    // wall and a rarer answer also flies faster, so the size of the reward can be felt. The first three climbs glide longest,
+    // and so does the last one to the princess.
+    const nth = G.results.filter(Boolean).length - 1, toTop = f1 >= KC.TOWER, ti = KC.TIERS.indexOf(m.tier), gain = f1 - f0, dist = gain * PXF;
+    const fl = flight(dist, [460, 640, 820, 1000, 1100][ti], 0.5, [1.7, 2.0, 2.3, 2.6, 3.0][ti] * (toTop ? 1.25 : [1.15, 1.1, 1.05][nth] || 1));
+    const BRACE = 0.26, dur = (BRACE + fl.dur) * 1000;
+    G.rushCol = TIER_COLOR[m.tier]; G.rushK = [0.4, 0.55, 0.7, 0.85, 1][ti]; G.trail = 0;
+    let launched = false, landed = false, slim = false, shown = -1;
+    const wide = [...T.plus(gain)].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x2e7f ? 2 : 1), 0) + 'ch';      // room for the final count, so the strip keeps its width
+    tween(dur, k => {
+      const t = k * dur / 1000 - BRACE, d = fl.at(t), part = d / dist;
+      G.knightWy = Math.max(0, f0 * PXF + d - (t < 0 ? Math.sin((t + BRACE) / BRACE * Math.PI) * 2.5 : 0));     // the brace: a small dip before he goes
+      G.mini = h0 + (h1 - h0) * part; setFloor(f0 + gain * part);
+      G.rumble = Math.pow((fl.at(t + 0.02) - d) / 0.02 / 1100, 2) * [0, 0.5, 1, 1.8, 3][ti];                   // the picture trembles at speed, for the better answers
+      if (!launched && t >= 0) { launched = true; burst(56, sy(G.knightWy) - 8, G.rushCol, [8, 12, 18, 26, 40][ti], 28 + ti * 9); if (ti >= 3 && !calm) G.flash = ti === 4 ? 1 : 0.6; }
+      const n = Math.round(gain * part);
+      if (n !== shown) { shown = n; $('popFloors').textContent = T.plus(n); }                                  // the floors count up as they pass
+      if (!slim && t > 0.5) { slim = true; $('popFloors').style.minWidth = wide; if ($('pop').classList.contains('on')) $('pop').classList.add('slim'); }     // out of the way of the view ahead
+      if (toTop && part > 0.8) popOff();                                                                       // and gone before the princess comes into sight
+      if (!landed && n >= gain) { landed = true; $('popFloors').classList.add('hit'); burst(56, sy(G.knightWy) - 11, G.rushCol, [0, 6, 10, 16, 26][ti], 22 + ti * 5); if (ti >= 3) shake(240, ti === 4 ? 5 : 3); }
+    }, () => { G.climbing = false; G.rumble = 0; });
+    wait(dur + 150, popOff);
+    wait(dur + 650, next);
+  }
+  // How far along a climb of dist pixels he is after t seconds: speed builds over tA, holds at vmax, then dies away over tD.
+  function flight(dist, vmax, tA, tD) {
+    const P = 2.2, per = 0.5 * tA + tD / (P + 1);            // ground covered while speeding up and slowing down, for each unit of top speed
+    if (vmax * per > dist) vmax = dist / per;                // a short climb never reaches the full speed
+    const tC = (dist - vmax * per) / vmax, dA = 0.5 * vmax * tA;
+    return { dur: tA + tC + tD, vmax, at(t) {
+      if (t <= 0) return 0;
+      if (t < tA) { const s = t / tA; return vmax * tA * (s * s * s - s * s * s * s / 2); }
+      if (t < tA + tC) return dA + vmax * (t - tA);
+      const s = Math.min(1, (t - tA - tC) / tD); return dA + vmax * tC + vmax * tD * (1 - Math.pow(1 - s, P + 1)) / (P + 1);
+    } };
   }
 
   function finish() {
@@ -3310,20 +3397,22 @@ const KC = (() => {
     }
     G.quality = quality;
     const dt = Math.min(0.05, (now - (frame.last || now)) / 1000); frame.last = now;
-    if (G.follow) { const want = clamp(G.knightWy - 40, 0, G.H - 95); G.cam += (want - G.cam) * (1 - Math.exp(-dt * 7)); if (Math.abs(want - G.cam) < 0.02) G.cam = want; }
+    if (G.follow) { const want = clamp(G.knightWy - 40, 0, G.H - 95); G.cam += (want - G.cam) * (1 - Math.exp(-dt * 7)); if (Math.abs(want - G.cam) < 0.02) G.cam = want;
+      if (want - G.cam > 26) G.cam = want - 26; }             // in full flight he pulls ahead of the camera, but never out of the picture
     { const kv = dt ? Math.abs(G.knightWy - (frame.kw === undefined ? G.knightWy : frame.kw)) / dt : 0; frame.kw = G.knightWy;
       if (G.climbing) G.kph = (G.kph || 0) + clamp(kv / 18, 1.1, 3.6) * dt; }       // hand-over-hand rate follows climbing speed, but stays readable
     G.vel = dt ? (G.cam - (frame.cam === undefined ? G.cam : frame.cam)) / dt : 0; frame.cam = G.cam; G.dt = dt;
     if (view.rows < HV) band();
     draw(now);
-    if (G.shakeUntil > now) { const a = G.shakeAmp * (G.shakeUntil - now) / G.shakeMs; cv.style.transform = 'translate(' + ((Math.random() * 2 - 1) * a).toFixed(1) + 'px,' + ((Math.random() * 2 - 1) * a).toFixed(1) + 'px)'; }
+    const amp = Math.max(G.shakeUntil > now ? G.shakeAmp * (G.shakeUntil - now) / G.shakeMs : 0, G.climbing && !calm ? G.rumble || 0 : 0);     // a knock, or the tremble of a fast climb
+    if (amp > 0.05) cv.style.transform = 'translate(' + ((Math.random() * 2 - 1) * amp).toFixed(1) + 'px,' + ((Math.random() * 2 - 1) * amp).toFixed(1) + 'px)';
     else if (cv.style.transform) cv.style.transform = '';
     requestAnimationFrame(frame);
   }
 
   $('btnStart').addEventListener('click', startRound);
   // debug: start over from the title screen, and play the opening sweep again
-  $('btnRestart').addEventListener('click', () => { anims.length = 0; sparks.length = 0; rockets.length = 0; startRound.seen = false;
+  $('btnRestart').addEventListener('click', () => { anims.length = 0; sparks.length = 0; rockets.length = 0; startRound.seen = false; popClear();
     Object.assign(G, { state: 'title', stops: [], results: [], answers: [], qi: 0, H: H_PLAY, knightWy: 0, cam: 0, follow: true, mini: 0, fade: 0, ledge: 0, rescue: 0, climbing: false });
     G.outside = makeOutside(); G.sky = makeSky(); setFloor(0); show('vTitle'); });
   $('btnAgain').addEventListener('click', () => { if (G.state === 'results') startRound(); });
